@@ -1,7 +1,7 @@
 require('dotenv').config();
-const { connectDB } = require('./config/db');
-const { ensureDefaultAdmin } = require('./config/seed');
-const createApp = require('./app');
+const { connectDB } = require('../config/db');
+const { ensureDefaultAdmin } = require('../config/seed');
+const createApp = require('../app');
 
 const app = createApp();
 

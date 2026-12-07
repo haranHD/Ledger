@@ -13,7 +13,7 @@ export default function LoginPage() {
   const location = useLocation();
   const from = location.state?.from?.pathname || '/';
 
-  const [email, setEmail] = useState('admin@ledger.local');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -120,18 +120,6 @@ export default function LoginPage() {
                 {submitting ? t('auth.loggingIn') : t('auth.login')}
               </button>
             </form>
-
-            <div className="mt-6 pt-4 border-t border-slate-100 text-xs text-slate-500">
-              <p className="font-medium text-slate-600 mb-1">
-                {t('auth.defaultCredentialsTitle')}
-              </p>
-              <p>
-                {t('auth.defaultCredentialsEmail')}:{' '}
-                <code className="text-slate-800">admin@ledger.local</code> &middot;{' '}
-                {t('auth.defaultCredentialsPassword')}:{' '}
-                <code className="text-slate-800">Admin@1234</code>
-              </p>
-            </div>
           </div>
         </div>
       </div>
