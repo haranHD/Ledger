@@ -4,6 +4,7 @@ const Transaction = require('../models/Transaction');
 const { isTransactionsSupported } = require('../config/db');
 const { AppError, asyncHandler } = require('../middleware/errorHandler');
 const { roundCurrency, toPaise, formatINR } = require('../utils/currency');
+const { requireVehicle } = require('../utils/vehicle');
 const { withCustomerLock } = require('../utils/customerMutex');
 const { getCustomerSummariesMap } = require('./customerController');
 
@@ -39,11 +40,11 @@ function parseTransactionDate(value) {
   return parsed;
 }
 
-async function executeCustomerTransaction({ customerId, transactionType, amount, date, description }) {
+async function executeCustomerTransaction({ customerId, vehicleId, transactionType, amount, date, description }) {
   return withCustomerLock(customerId, async () => {
     const runOperation = async (session = null) => {
       const customer = await Customer.findOneAndUpdate(
-        { _id: customerId },
+        { _id: customerId, ...(vehicleId && { vehicleId }) },
         { $inc: { version: 1 } },
         { new: true, session }
       );
@@ -148,7 +149,7 @@ async function executeCustomerTransaction({ customerId, transactionType, amount,
 }
 
 const createTransaction = asyncHandler(async (req, res) => {
-  const { customerId, transactionType, amount, date, description = '' } = req.body;
+  const { customerId, vehicleId, transactionType, amount, date, description = '' } = req.body;
 
   if (!customerId || !mongoose.Types.ObjectId.isValid(customerId)) {
     throw new AppError('Please select a valid customer.', 400, 'INVALID_CUSTOMER_ID');
@@ -179,6 +180,7 @@ const createTransaction = asyncHandler(async (req, res) => {
 
   const result = await executeCustomerTransaction({
     customerId,
+    vehicleId: vehicleId ? (await requireVehicle(vehicleId))._id : null,
     transactionType: normalizedType,
     amount: roundedAmount,
     date: parsedDate,
@@ -201,6 +203,7 @@ const getTransactions = asyncHandler(async (req, res) => {
     search = '',
     type = 'ALL',
     customerId = '',
+    vehicleId = '',
     startDate = '',
     endDate = '',
     sort = 'newest',
@@ -246,6 +249,11 @@ const getTransactions = asyncHandler(async (req, res) => {
     },
     { $unwind: '$customerDoc' },
   ];
+
+  if (vehicleId) {
+    const vehicle = await requireVehicle(vehicleId);
+    pipeline.push({ $match: { 'customerDoc.vehicleId': vehicle._id } });
+  }
 
   if (search.trim()) {
     const regex = new RegExp(escapeRegex(search.trim()), 'i');
@@ -328,7 +336,7 @@ const getCustomerLedger = asyncHandler(async (req, res) => {
     throw new AppError('Invalid customer ID.', 400, 'INVALID_CUSTOMER_ID');
   }
 
-  const customer = await Customer.findById(id).lean();
+  const customer = await Customer.findById(id).populate('vehicleId', 'name').lean();
   if (!customer) {
     throw new AppError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
   }

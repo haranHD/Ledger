@@ -10,6 +10,7 @@ export default function CustomerSelect({
   loading = false,
   disabled = false,
   mode = 'LENDING',
+  showVehicle = false,
 }) {
   const { language, t } = useLanguage();
   const [open, setOpen] = useState(false);
@@ -225,6 +226,7 @@ export default function CustomerSelect({
                         <p className="text-[11px] text-slate-500 truncate tabular-nums">
                           <span className="font-mono">{customer.customerId}</span> &middot;{' '}
                           {customer.phone}
+                          {showVehicle && customer.vehicleId?.name && ` · ${customer.vehicleId.name}`}
                         </p>
                       </div>
                     </div>

@@ -6,6 +6,7 @@ import DashboardLayout from './layouts/DashboardLayout';
 import LoadingState from './components/LoadingState';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
+import VehiclesPage from './pages/VehiclesPage';
 import CustomersPage from './pages/CustomersPage';
 import CustomerLedgerPage from './pages/CustomerLedgerPage';
 import TransactionEntryPage from './pages/TransactionEntryPage';
@@ -50,6 +51,7 @@ export default function App() {
               }
             >
               <Route index element={<DashboardPage />} />
+              <Route path="vehicles" element={<VehiclesPage />} />
               <Route path="customers" element={<CustomersPage />} />
               <Route path="customers/:id" element={<CustomerLedgerPage />} />
               <Route path="lending" element={<TransactionEntryPage mode="LENDING" />} />

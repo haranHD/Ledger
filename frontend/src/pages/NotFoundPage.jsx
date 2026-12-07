@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowLeft, FileQuestion } from 'lucide-react';
+import { FileQuestion } from 'lucide-react';
 import { useLanguage } from '../hooks/useLanguage';
 
 export default function NotFoundPage() {
@@ -23,7 +23,6 @@ export default function NotFoundPage() {
         to="/"
         className="mt-6 inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors"
       >
-        <ArrowLeft className="w-4 h-4" />
         {t('common.backToDashboard')}
       </Link>
     </div>

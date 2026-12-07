@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 
 const customerSchema = new mongoose.Schema(
   {
+    vehicleId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vehicle', required: true, index: true },
     customerId: {
       type: String,
       required: [true, 'Customer ID is required'],

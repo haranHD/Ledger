@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
+import VehicleSelect from './VehicleSelect';
 import Modal from './Modal';
 import ErrorAlert from './ErrorAlert';
 import { customerService, extractErrorMessage, extractSuccessMessage } from '../services/api';
 import { useToast } from '../hooks/useToast';
 
-export default function CustomerFormModal({ isOpen, onClose, customer = null, onSuccess }) {
+export default function CustomerFormModal({ isOpen, onClose, customer = null, vehicleId = '', onSuccess }) {
   const isEditing = Boolean(customer);
+  const currentVehicleId = customer?.vehicleId?._id || '';
   const { t } = useTranslation();
   const { showToast } = useToast();
 
@@ -15,19 +18,21 @@ export default function CustomerFormModal({ isOpen, onClose, customer = null, on
     phone: '',
     address: '',
   });
+  const [selectedVehicleId, setSelectedVehicleId] = useState(vehicleId);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       setError('');
+      setSelectedVehicleId(isEditing ? currentVehicleId : vehicleId);
       setForm({
         name: customer?.name || '',
         phone: customer?.phone || '',
         address: customer?.address || '',
       });
     }
-  }, [isOpen, customer]);
+  }, [isOpen, customer, vehicleId, isEditing, currentVehicleId]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -48,6 +53,7 @@ export default function CustomerFormModal({ isOpen, onClose, customer = null, on
         name: form.name.trim(),
         phone: form.phone.trim(),
         address: form.address.trim(),
+        ...((!isEditing || selectedVehicleId !== currentVehicleId) && { vehicleId: selectedVehicleId }),
       };
 
       const res = isEditing
@@ -82,6 +88,17 @@ export default function CustomerFormModal({ isOpen, onClose, customer = null, on
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <ErrorAlert message={error} />
+        <div>
+          <VehicleSelect value={selectedVehicleId} onChange={setSelectedVehicleId} disabled={submitting} />
+          {isEditing && selectedVehicleId && selectedVehicleId !== currentVehicleId && (
+            <p className="mt-1 text-xs text-slate-600">{t('vehicles.assignDescription')}</p>
+          )}
+          {!isEditing && (
+            <Link to="/vehicles" className="mt-1 inline-block text-xs font-medium text-blue-700">
+              {t('vehicles.add')}
+            </Link>
+          )}
+        </div>
 
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1.5">
@@ -135,7 +152,7 @@ export default function CustomerFormModal({ isOpen, onClose, customer = null, on
           </button>
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || !selectedVehicleId}
             className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50"
           >
             {submitting

@@ -7,6 +7,7 @@ import {
   Clock,
   IndianRupee,
   Receipt,
+  Truck,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -67,6 +68,7 @@ export default function DashboardPage() {
   };
   const recentTransactions = data?.recentTransactions || [];
   const pendingBalances = data?.pendingBalances || [];
+  const vehicles = data?.vehicles || [];
 
   const collectedPercent =
     summary.totalLent > 0 ? Math.round((summary.totalCollected / summary.totalLent) * 100) : 0;
@@ -166,6 +168,38 @@ export default function DashboardPage() {
           </div>
         </div>
       )}
+
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card">
+        <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
+          <h2 className="text-sm font-semibold text-slate-900">{t('vehicles.registered')}</h2>
+          <Link to="/vehicles" className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700">
+            {t(vehicles.length ? 'vehicles.manage' : 'vehicles.add')} <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+        {vehicles.length ? (
+          <ul className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+            {vehicles.map((vehicle) => (
+              <li key={vehicle._id} className="min-w-0">
+                <Link
+                  to={`/customers?vehicleId=${vehicle._id}`}
+                  className="flex h-full items-center gap-3 rounded-lg border border-slate-200 px-3 py-2.5 hover:border-blue-200 hover:bg-blue-50/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
+                    <Truck aria-hidden="true" className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block break-words text-sm font-medium text-slate-900">{vehicle.name}</span>
+                    <span className="block text-xs text-slate-600">{t('vehicles.customerCount', { count: vehicle.customerCount })}</span>
+                  </span>
+                  <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="px-5 py-4 text-sm text-slate-600">{t('vehicles.noneRegistered')}</p>
+        )}
+      </section>
 
       {/* Main Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

@@ -22,7 +22,29 @@
   }
 }
 
+@page ledger-report {
+  size: landscape;
+  margin: 12mm;
+}
+
 @media print {
+  .ledger-report {
+    page: ledger-report;
+  }
+
+  .ledger-report table {
+    font-size: 10pt;
+  }
+
+  .ledger-report th,
+  .ledger-report td {
+    padding-inline: 6pt;
+  }
+
+  .ledger-report tr {
+    break-inside: avoid;
+  }
+
   aside,
   header,
   .no-print {

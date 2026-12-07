@@ -1,6 +1,7 @@
 require('dotenv').config();
 const { connectDB } = require('./config/db');
 const { ensureDefaultAdmin } = require('./config/seed');
+const migrateVehicles = require('./config/migrateVehicles');
 const createApp = require('./app');
 
 const PORT = Number(process.env.PORT) || 5000;
@@ -9,6 +10,7 @@ async function startServer() {
   try {
     await connectDB();
     await ensureDefaultAdmin();
+    await migrateVehicles();
 
     const app = createApp();
     app.listen(PORT, () => {

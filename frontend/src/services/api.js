@@ -79,12 +79,20 @@ export const authService = {
   changePassword: (payload) => api.put('/auth/password', payload).then((r) => r.data),
 };
 
+export const vehicleService = {
+  list: () => api.get('/vehicles').then((r) => r.data),
+  create: (name) => api.post('/vehicles', { name }).then((r) => r.data),
+  update: (id, name) => api.put(`/vehicles/${id}`, { name }).then((r) => r.data),
+  remove: (id) => api.delete(`/vehicles/${id}`).then((r) => r.data),
+};
+
 export const dashboardService = {
   getSummary: () => api.get('/dashboard/summary').then((r) => r.data),
-  getReports: () => api.get('/dashboard/reports').then((r) => r.data),
-  downloadCsvReport: (lang = 'en') =>
+  getReports: (vehicleId, signal) => api.get('/dashboard/reports', { params: { vehicleId }, signal }).then((r) => r.data),
+  downloadCsvReport: (lang = 'en', vehicleId) =>
     api
-      .get(`/dashboard/reports?export=csv&lang=${encodeURIComponent(lang)}`, {
+      .get('/dashboard/reports', {
+        params: { export: 'csv', lang, vehicleId },
         responseType: 'blob',
       })
       .then((r) => r.data),

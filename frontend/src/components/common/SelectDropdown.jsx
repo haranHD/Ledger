@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 
 export default function SelectDropdown({
@@ -11,15 +11,22 @@ export default function SelectDropdown({
   align = 'left',
   size = 'md',
   className = '',
+  disabled = false,
+  fullWidth = false,
 }) {
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const containerRef = useRef(null);
+  const listboxId = useId();
 
   const selectedOption = useMemo(
-    () => options.find((opt) => opt.value === value) || options[0] || null,
-    [options, value]
+    () => options.find((opt) => opt.value === value) || (placeholder ? null : options[0]),
+    [options, value, placeholder]
   );
+
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
 
   useEffect(() => {
     if (!open) return;
@@ -53,6 +60,7 @@ export default function SelectDropdown({
   };
 
   const handleKeyDown = (e) => {
+    if (disabled) return;
     if (!open) {
       if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
         e.preventDefault();
@@ -69,7 +77,7 @@ export default function SelectDropdown({
       setHighlightedIndex((idx) =>
         options.length ? (idx - 1 + options.length) % options.length : 0
       );
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       const target = options[highlightedIndex];
       if (target) handleSelect(target.value);
@@ -82,11 +90,13 @@ export default function SelectDropdown({
     <div ref={containerRef} className={`relative ${className}`} onKeyDown={handleKeyDown}>
       <button
         type="button"
+        disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
         aria-label={ariaLabel}
-        className={`w-full inline-flex items-center justify-between gap-2.5 rounded-lg border bg-white font-medium transition-colors focus:outline-none focus:ring-2 ${sizeClasses} ${
+        className={`w-full inline-flex items-center justify-between gap-2.5 rounded-lg border bg-white font-medium transition-colors focus:outline-none focus:ring-2 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600 ${sizeClasses} ${
           open
             ? 'border-blue-600 ring-2 ring-blue-600/20 text-slate-900'
             : 'border-slate-300 text-slate-700 hover:border-slate-400 hover:bg-slate-50/60 focus:border-blue-600 focus:ring-blue-600/20'
@@ -94,7 +104,7 @@ export default function SelectDropdown({
       >
         <span className="flex items-center gap-2 min-w-0">
           {LeadingIcon && <LeadingIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
-          <span className="truncate">
+          <span className={`truncate ${selectedOption ? '' : 'text-slate-500'}`}>
             {selectedOption ? selectedOption.label : placeholder}
           </span>
         </span>
@@ -107,8 +117,10 @@ export default function SelectDropdown({
 
       {open && (
         <div
+          id={listboxId}
           role="listbox"
-          className={`absolute top-full mt-1.5 z-40 min-w-full w-max max-w-xs rounded-xl border border-slate-200 bg-white py-1 shadow-xl ${
+          aria-label={ariaLabel}
+          className={`absolute top-full mt-1.5 z-40 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-xl ${fullWidth ? 'w-full' : 'min-w-full w-max max-w-xs'} ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >
@@ -133,7 +145,7 @@ export default function SelectDropdown({
                     : 'text-slate-700 hover:bg-slate-50'
                 }`}
               >
-                <span className="flex items-center gap-2">
+                <span className="flex min-w-0 items-center gap-2">
                   {OptIcon && (
                     <OptIcon
                       className={`w-3.5 h-3.5 shrink-0 ${
@@ -141,7 +153,7 @@ export default function SelectDropdown({
                       }`}
                     />
                   )}
-                  <span>{opt.label}</span>
+                  <span className={fullWidth ? 'whitespace-normal break-words min-w-0' : ''}>{opt.label}</span>
                 </span>
                 <Check
                   className={`w-3.5 h-3.5 shrink-0 ${

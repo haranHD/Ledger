@@ -1,11 +1,13 @@
 const Customer = require('../models/Customer');
 const Transaction = require('../models/Transaction');
+const Vehicle = require('../models/Vehicle');
+const { requireVehicle } = require('../utils/vehicle');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { roundCurrency } = require('../utils/currency');
 const { getCustomerSummariesMap } = require('./customerController');
 
 const getDashboardSummary = asyncHandler(async (req, res) => {
-  const [totalCustomers, txTotalsAgg, recentTransactionsRaw, allCustomers] = await Promise.all([
+  const [totalCustomers, txTotalsAgg, recentTransactionsRaw, allCustomers, vehicles] = await Promise.all([
     Customer.countDocuments(),
     Transaction.aggregate([
       {
@@ -27,6 +29,7 @@ const getDashboardSummary = asyncHandler(async (req, res) => {
       .populate('customerId', 'customerId name phone')
       .lean(),
     Customer.find().lean(),
+    Vehicle.find().select('name').sort({ name: 1, _id: 1 }).lean(),
   ]);
 
   const totals = txTotalsAgg[0] || {
@@ -42,6 +45,12 @@ const getDashboardSummary = asyncHandler(async (req, res) => {
   const summaryMap = allCustomers.length
     ? await getCustomerSummariesMap(allCustomers.map((c) => c._id))
     : new Map();
+
+  const customerCounts = new Map();
+  for (const customer of allCustomers) {
+    const vehicleId = String(customer.vehicleId);
+    customerCounts.set(vehicleId, (customerCounts.get(vehicleId) || 0) + 1);
+  }
 
   const pendingBalances = allCustomers
     .map((c) => {
@@ -87,11 +96,19 @@ const getDashboardSummary = asyncHandler(async (req, res) => {
     },
     recentTransactions,
     pendingBalances,
+    vehicles: vehicles.map((vehicle) => ({
+      ...vehicle,
+      customerCount: customerCounts.get(String(vehicle._id)) || 0,
+    })),
   });
 });
 
 function escapeCsvCell(value) {
-  const str = String(value ?? '');
+  // Spreadsheet apps can interpret a user-entered label as a formula.
+  const text = String(value ?? '');
+  const str = typeof value === 'string' && /^[\s]*[=+@-]/.test(text) && !/^-\d+\.\d{2}$/.test(text)
+    ? `'${text}`
+    : text;
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -111,6 +128,7 @@ const CSV_LABELS = {
       'Status',
       'Transactions Count',
       'Last Transaction Date',
+      'Vehicle',
     ],
     pending: 'Pending',
     settled: 'Settled',
@@ -128,6 +146,7 @@ const CSV_LABELS = {
       'நிலை',
       'பரிவர்த்தனைகள்',
       'கடைசி பரிவர்த்தனை தேதி',
+      'வாகனம்',
     ],
     pending: 'நிலுவை',
     settled: 'முடிந்தது',
@@ -136,36 +155,12 @@ const CSV_LABELS = {
 };
 
 const getReports = asyncHandler(async (req, res) => {
-  const { export: exportFormat, lang = 'en' } = req.query;
+  const { export: exportFormat, lang = 'en', vehicleId = '' } = req.query;
   const locale = String(lang).toLowerCase().startsWith('ta') ? 'ta' : 'en';
 
-  const [customers, txTotalsAgg] = await Promise.all([
-    Customer.find().sort({ name: 1 }).lean(),
-    Transaction.aggregate([
-      {
-        $group: {
-          _id: null,
-          totalLent: {
-            $sum: { $cond: [{ $eq: ['$transactionType', 'LENDING'] }, '$amount', 0] },
-          },
-          totalRepaid: {
-            $sum: { $cond: [{ $eq: ['$transactionType', 'REPAYMENT'] }, '$amount', 0] },
-          },
-          totalTransactions: { $sum: 1 },
-        },
-      },
-    ]),
-  ]);
-
-  const totals = txTotalsAgg[0] || {
-    totalLent: 0,
-    totalRepaid: 0,
-    totalTransactions: 0,
-  };
-
-  const totalLent = roundCurrency(totals.totalLent);
-  const totalRepaid = roundCurrency(totals.totalRepaid);
-  const totalOutstanding = roundCurrency(totalLent - totalRepaid);
+  const vehicle = vehicleId ? await requireVehicle(vehicleId) : null;
+  const customers = await Customer.find(vehicle ? { vehicleId: vehicle._id } : {})
+    .sort({ name: 1 }).populate('vehicleId', 'name').lean();
 
   const summaryMap = customers.length
     ? await getCustomerSummariesMap(customers.map((c) => c._id))
@@ -186,11 +181,21 @@ const getReports = asyncHandler(async (req, res) => {
         name: c.name,
         phone: c.phone,
         address: c.address,
+        vehicle: c.vehicleId,
         createdAt: c.createdAt,
         ...s,
       };
     })
     .sort((a, b) => b.outstandingBalance - a.outstandingBalance);
+
+  const totals = customerBreakdown.reduce((sum, row) => ({
+    totalLent: sum.totalLent + row.totalLent,
+    totalRepaid: sum.totalRepaid + row.totalRepaid,
+    totalTransactions: sum.totalTransactions + row.transactionCount,
+  }), { totalLent: 0, totalRepaid: 0, totalTransactions: 0 });
+  const totalLent = roundCurrency(totals.totalLent);
+  const totalRepaid = roundCurrency(totals.totalRepaid);
+  const totalOutstanding = roundCurrency(totalLent - totalRepaid);
 
   if (exportFormat === 'csv') {
     const labels = CSV_LABELS[locale];
@@ -209,6 +214,7 @@ const getReports = asyncHandler(async (req, res) => {
           row.outstandingBalance > 0 ? labels.pending : labels.settled,
           row.transactionCount,
           row.lastTransactionDate ? new Date(row.lastTransactionDate).toISOString().slice(0, 10) : '',
+          row.vehicle?.name || '',
         ]
           .map(escapeCsvCell)
           .join(',')
@@ -228,6 +234,7 @@ const getReports = asyncHandler(async (req, res) => {
         '',
         totals.totalTransactions,
         '',
+        vehicle?.name || (locale === 'ta' ? 'அனைத்து வாகனங்கள்' : 'All vehicles'),
       ]
         .map(escapeCsvCell)
         .join(',')
@@ -250,6 +257,7 @@ const getReports = asyncHandler(async (req, res) => {
       customersWithPending: customerBreakdown.filter((c) => c.outstandingBalance > 0).length,
       totalTransactions: totals.totalTransactions,
     },
+    vehicle,
     customerBreakdown,
   });
 });

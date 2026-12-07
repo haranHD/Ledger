@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowDownLeft, ArrowUpRight, Receipt } from 'lucide-react';
 import TransactionForm from '../components/TransactionForm';
 import { TransactionTypeBadge } from '../components/Badge';
@@ -13,6 +13,8 @@ import { useLanguage } from '../hooks/useLanguage';
 export default function TransactionEntryPage({ mode = 'LENDING' }) {
   const isRepayment = mode === 'REPAYMENT';
   const { language, t } = useLanguage();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const vehicleId = searchParams.get('vehicleId') || '';
   const [recent, setRecent] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -22,6 +24,7 @@ export default function TransactionEntryPage({ mode = 'LENDING' }) {
     try {
       const res = await transactionService.list({
         type: mode,
+        vehicleId,
         sort: 'newest',
         limit: 8,
       });
@@ -31,7 +34,7 @@ export default function TransactionEntryPage({ mode = 'LENDING' }) {
     } finally {
       setLoading(false);
     }
-  }, [mode]);
+  }, [mode, vehicleId]);
 
   useEffect(() => {
     setLoading(true);
@@ -65,7 +68,13 @@ export default function TransactionEntryPage({ mode = 'LENDING' }) {
           </div>
         </div>
 
-        <TransactionForm mode={mode} onSuccess={loadRecent} />
+        <TransactionForm
+          key={`${mode}:${vehicleId}`}
+          mode={mode}
+          selectedVehicleId={vehicleId}
+          onVehicleChange={(id) => setSearchParams(id ? { vehicleId: id } : {}, { replace: true })}
+          onSuccess={loadRecent}
+        />
       </div>
 
       <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-card overflow-hidden flex flex-col">
@@ -79,7 +88,7 @@ export default function TransactionEntryPage({ mode = 'LENDING' }) {
             </p>
           </div>
           <Link
-            to="/transactions"
+            to={vehicleId ? `/transactions?vehicleId=${encodeURIComponent(vehicleId)}` : "/transactions"}
             className="text-xs font-medium text-blue-600 hover:text-blue-700 shrink-0"
           >
             {t('common.viewAll')}

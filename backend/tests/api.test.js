@@ -10,12 +10,16 @@ const Admin = require('../models/Admin');
 const Customer = require('../models/Customer');
 const Counter = require('../models/Counter');
 const Transaction = require('../models/Transaction');
+const Vehicle = require('../models/Vehicle');
+const migrateVehicles = require('../config/migrateVehicles');
 
 const TEST_MONGO_URI = process.env.TEST_MONGO_URI || 'mongodb://127.0.0.1:27017/ledger_test_db';
 
 let server;
 let baseUrl;
 let authToken;
+let firstVehicleId;
+let secondVehicleId;
 
 async function request(method, path, body = null, token = authToken) {
   const headers = { 'Content-Type': 'application/json' };
@@ -47,6 +51,7 @@ test.before(async () => {
     Customer.deleteMany({}),
     Counter.deleteMany({}),
     Transaction.deleteMany({}),
+    Vehicle.deleteMany({}),
   ]);
   await ensureDefaultAdmin();
 
@@ -94,7 +99,22 @@ test('1. Auth: protects dashboard routes with standardized error codes and allow
 });
 
 test('2. Customers: register EN & Tamil Unicode names, duplicate prevention, search, update', async () => {
+  const noVehicle = await request('POST', '/api/customers', { name: 'Missing Vehicle', phone: '9000000000' });
+  assert.equal(noVehicle.status, 400);
+  assert.equal(noVehicle.data.errorCode, 'VEHICLE_REQUIRED');
+
+  const firstVehicle = await request('POST', '/api/vehicles', { name: 'TN 01 AB 1234' });
+  const secondVehicle = await request('POST', '/api/vehicles', { name: 'TN 02 CD 5678' });
+  assert.equal(firstVehicle.status, 201);
+  assert.equal(secondVehicle.status, 201);
+  firstVehicleId = firstVehicle.data.vehicle._id;
+  secondVehicleId = secondVehicle.data.vehicle._id;
+
+  const duplicateVehicle = await request('POST', '/api/vehicles', { name: 'tn 01 ab 1234' });
+  assert.equal(duplicateVehicle.status, 409);
+
   const createA = await request('POST', '/api/customers', {
+    vehicleId: firstVehicleId,
     name: 'Customer A',
     phone: '9876543210',
     address: '12 MG Road, Bengaluru',
@@ -104,6 +124,7 @@ test('2. Customers: register EN & Tamil Unicode names, duplicate prevention, sea
   assert.equal(createA.data.customer.outstandingBalance, 0);
 
   const duplicatePhone = await request('POST', '/api/customers', {
+    vehicleId: firstVehicleId,
     name: 'Another Person',
     phone: '9876543210',
   });
@@ -112,6 +133,7 @@ test('2. Customers: register EN & Tamil Unicode names, duplicate prevention, sea
 
   // Tamil Unicode customer registration
   const createTamil = await request('POST', '/api/customers', {
+    vehicleId: secondVehicleId,
     name: 'குமார்',
     phone: '9123456780',
     address: 'பவானி, ஈரோடு',
@@ -274,6 +296,10 @@ test('5. Dashboard, Transaction History, Localized Tamil CSV export with UTF-8 B
   assert.equal(dash.data.summary.totalOutstanding, 1000);
   assert.equal(dash.data.summary.totalCustomers, 2);
   assert.equal(dash.data.summary.customersWithPending, 1);
+  assert.deepEqual(dash.data.vehicles.map(({ name, customerCount }) => [name, customerCount]), [
+    ['TN 01 AB 1234', 1],
+    ['TN 02 CD 5678', 1],
+  ]);
 
   const txHistory = await request('GET', '/api/transactions?type=REPAYMENT&sort=oldest');
   assert.equal(txHistory.status, 200);
@@ -297,4 +323,139 @@ test('5. Dashboard, Transaction History, Localized Tamil CSV export with UTF-8 B
 
   const dashAfter = await request('GET', '/api/dashboard/summary');
   assert.equal(dashAfter.data.summary.totalCustomers, 1);
+  assert.equal(dashAfter.data.vehicles.find((vehicle) => vehicle._id === secondVehicleId).customerCount, 0);
+});
+
+test('Vehicle filters isolate customers, transactions, and exports while preserving overall totals', async () => {
+  const list = await request('GET', `/api/customers?vehicleId=${firstVehicleId}`);
+  assert.deepEqual(list.data.customers.map((customer) => customer.name), ['Customer A']);
+  const customer = list.data.customers[0];
+
+  const wrongVehicle = await request('POST', '/api/transactions', {
+    customerId: customer._id,
+    vehicleId: secondVehicleId,
+    transactionType: 'LENDING',
+    amount: 100,
+    date: '2026-12-10',
+  });
+  assert.equal(wrongVehicle.status, 404);
+
+  const otherCustomer = await request('POST', '/api/customers', {
+    vehicleId: secondVehicleId,
+    name: 'Vehicle Two Customer',
+    phone: '9111111111',
+  });
+  const transaction = await request('POST', '/api/transactions', {
+    customerId: otherCustomer.data.customer._id,
+    vehicleId: secondVehicleId,
+    transactionType: 'LENDING',
+    amount: 200,
+    date: '2026-12-10',
+  });
+  assert.equal(transaction.status, 201);
+
+  const scopedHistory = await request('GET', `/api/transactions?vehicleId=${secondVehicleId}`);
+  assert.equal(scopedHistory.data.transactions.length, 1);
+  assert.equal(scopedHistory.data.summary.totalLent, 200);
+
+  const scopedReport = await request('GET', `/api/dashboard/reports?vehicleId=${secondVehicleId}`);
+  assert.equal(scopedReport.data.vehicle._id, secondVehicleId);
+  assert.equal(scopedReport.data.summary.totalOutstanding, 200);
+  assert.equal(scopedReport.data.customerBreakdown.length, 1);
+
+  const overallReport = await request('GET', '/api/dashboard/reports');
+  assert.equal(overallReport.data.summary.totalLent, 7200);
+  assert.equal(overallReport.data.summary.totalRepaid, 6000);
+  assert.equal(overallReport.data.summary.totalOutstanding, 1200);
+
+  const csv = await request('GET', `/api/dashboard/reports?export=csv&vehicleId=${secondVehicleId}`);
+  assert.ok(csv.data.includes('Vehicle Two Customer'));
+  assert.ok(csv.data.includes('TN 02 CD 5678'));
+  assert.ok(!csv.data.includes('Customer A'));
+});
+
+test('Migration assigns existing customers to a default vehicle and preserves their ledger', async () => {
+  const { insertedId } = await Customer.collection.insertOne({
+    customerId: 'LEGACY-001',
+    name: 'Legacy Customer',
+    phone: '9222222222',
+  });
+  await Transaction.create({
+    customerId: insertedId,
+    transactionType: 'LENDING',
+    amount: 150,
+    date: new Date('2025-01-01'),
+  });
+
+  await Promise.all([migrateVehicles(), migrateVehicles()]);
+  const migrated = await request('GET', `/api/customers/${insertedId}/ledger`);
+  assert.equal(migrated.status, 200);
+  assert.equal(migrated.data.customer.vehicleId.name, 'Existing Customers');
+  assert.equal(migrated.data.customer.outstandingBalance, 150);
+  assert.equal(migrated.data.ledger.length, 1);
+});
+
+test('Existing customers can be reassigned with their original ledger and reporting totals', async () => {
+  const list = await request('GET', '/api/customers?search=LEGACY-001');
+  const customer = list.data.customers[0];
+  const previousVehicleId = customer.vehicleId._id;
+
+  const invalid = await request('PUT', `/api/customers/${customer._id}`, {
+    vehicleId: new mongoose.Types.ObjectId().toString(),
+  });
+  assert.equal(invalid.status, 404);
+
+  const updated = await request('PUT', `/api/customers/${customer._id}`, { vehicleId: firstVehicleId });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.data.customer.customerId, 'LEGACY-001');
+  assert.equal(updated.data.customer.vehicleId, firstVehicleId);
+  assert.equal(updated.data.customer.outstandingBalance, 150);
+
+  const ledger = await request('GET', `/api/customers/${customer._id}/ledger`);
+  assert.equal(ledger.data.customer.vehicleId._id, firstVehicleId);
+  assert.equal(ledger.data.ledger.length, 1);
+  assert.equal(ledger.data.ledger[0].runningBalance, 150);
+
+  const previousReport = await request('GET', `/api/dashboard/reports?vehicleId=${previousVehicleId}`);
+  assert.equal(previousReport.data.summary.totalOutstanding, 0);
+  const report = await request('GET', `/api/dashboard/reports?vehicleId=${firstVehicleId}`);
+  assert.equal(report.data.customerBreakdown.find((row) => row._id === customer._id).outstandingBalance, 150);
+
+  const csv = await request('GET', `/api/dashboard/reports?export=csv&vehicleId=${firstVehicleId}`);
+  assert.ok(csv.data.includes('LEGACY-001'));
+});
+
+test('Vehicle editing preserves customer assignments and deletion requires an empty vehicle', async () => {
+  const duplicate = await request('PUT', `/api/vehicles/${firstVehicleId}`, { name: 'tn 02 cd 5678' });
+  assert.equal(duplicate.status, 409);
+
+  const renamed = await request('PUT', `/api/vehicles/${firstVehicleId}`, { name: 'TN 01 AB 4321' });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.data.vehicle._id, firstVehicleId);
+
+  const report = await request('GET', `/api/dashboard/reports?vehicleId=${firstVehicleId}`);
+  assert.equal(report.data.vehicle.name, 'TN 01 AB 4321');
+  assert.equal(report.data.summary.totalCustomers, 2);
+
+  const assigned = await request('DELETE', `/api/vehicles/${firstVehicleId}`);
+  assert.equal(assigned.status, 409);
+  assert.equal(assigned.data.errorCode, 'VEHICLE_HAS_CUSTOMERS');
+
+  const emptyVehicle = await request('POST', '/api/vehicles', { name: 'Empty vehicle' });
+  const id = emptyVehicle.data.vehicle._id;
+  assert.equal((await request('DELETE', `/api/vehicles/${id}`)).status, 200);
+  assert.equal((await request('GET', `/api/customers?vehicleId=${id}`)).status, 404);
+});
+
+test('A vehicle cannot be deleted concurrently with a successful customer assignment', async () => {
+  const { data } = await request('POST', '/api/vehicles', { name: 'Concurrent vehicle' });
+  const id = data.vehicle._id;
+  const [customerResult, deleteResult] = await Promise.all([
+    request('POST', '/api/customers', { vehicleId: id, name: 'Concurrent customer', phone: '9333333333' }),
+    request('DELETE', `/api/vehicles/${id}`),
+  ]);
+  assert.ok(
+    (customerResult.status === 201 && deleteResult.status === 409) ||
+    (customerResult.status === 404 && deleteResult.status === 200)
+  );
 });

@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import {
   ArrowDownLeft,
-  ArrowLeft,
   ArrowUpRight,
   BookOpen,
   Calendar,
@@ -63,17 +62,7 @@ export default function CustomerLedgerPage() {
   }
 
   if (error && !data) {
-    return (
-      <div className="space-y-4">
-        <Link
-          to="/customers"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
-        >
-          <ArrowLeft className="w-4 h-4" /> {t('common.backToCustomers')}
-        </Link>
-        <ErrorAlert message={error} onRetry={loadLedger} />
-      </div>
-    );
+    return <ErrorAlert message={error} onRetry={loadLedger} />;
   }
 
   const customer = data?.customer;
@@ -82,14 +71,7 @@ export default function CustomerLedgerPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 no-print">
-        <Link
-          to="/customers"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 w-fit"
-        >
-          <ArrowLeft className="w-4 h-4" /> {t('common.backToCustomers')}
-        </Link>
-
+      <div className="flex justify-end no-print">
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
@@ -128,6 +110,7 @@ export default function CustomerLedgerPage() {
               <span className="px-2.5 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-xs font-mono font-medium text-slate-700">
                 {customer.customerId}
               </span>
+              {customer.vehicleId && <span className="text-sm text-slate-600">{customer.vehicleId.name}</span>}
               <BalanceStatusBadge balance={customer.outstandingBalance} />
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-slate-600">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import VehicleSelect from '../components/VehicleSelect';
 import {
   ArrowDownLeft,
   ArrowUpDown,
@@ -22,6 +23,8 @@ import SelectDropdown from '../components/common/SelectDropdown';
 
 export default function TransactionsPage() {
   const { language, t } = useLanguage();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const vehicleId = searchParams.get('vehicleId') || '';
   const [transactions, setTransactions] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, totalCount: 0 });
   const [summary, setSummary] = useState({ totalLent: 0, totalRepaid: 0 });
@@ -42,6 +45,7 @@ export default function TransactionsPage() {
       const res = await transactionService.list({
         search: search.trim(),
         type,
+        vehicleId,
         startDate,
         endDate,
         sort,
@@ -56,7 +60,7 @@ export default function TransactionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, type, startDate, endDate, sort, page]);
+  }, [search, type, startDate, endDate, sort, page, vehicleId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -86,6 +90,15 @@ export default function TransactionsPage() {
         <h2 className="text-base font-semibold text-slate-900">{t('transactions.title')}</h2>
         <p className="text-xs text-slate-500 mt-0.5">{t('transactions.subtitle')}</p>
       </div>
+
+      <VehicleSelect
+        value={vehicleId}
+        allowAll
+        onChange={(id) => {
+          setPage(1);
+          setSearchParams(id ? { vehicleId: id } : {}, { replace: true });
+        }}
+      />
 
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-card space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">

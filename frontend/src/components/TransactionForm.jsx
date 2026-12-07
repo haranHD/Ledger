@@ -1,3 +1,4 @@
+import VehicleSelect from './VehicleSelect';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2, Info } from 'lucide-react';
 import ErrorAlert from './ErrorAlert';
@@ -16,6 +17,8 @@ import { useToast } from '../hooks/useToast';
 export default function TransactionForm({
   mode = 'LENDING',
   initialCustomerId = '',
+  selectedVehicleId,
+  onVehicleChange,
   lockCustomer = false,
   onSuccess,
   onCancel,
@@ -24,6 +27,8 @@ export default function TransactionForm({
   const { language, t } = useLanguage();
   const { showToast } = useToast();
 
+  const [formVehicleId, setFormVehicleId] = useState('');
+  const vehicleId = selectedVehicleId ?? formVehicleId;
   const [customers, setCustomers] = useState([]);
   const [loadingCustomers, setLoadingCustomers] = useState(true);
   const [customerId, setCustomerId] = useState(initialCustomerId);
@@ -38,21 +43,30 @@ export default function TransactionForm({
     setCustomerId(initialCustomerId || '');
   }, [initialCustomerId]);
 
-  const loadCustomers = async () => {
+  const loadCustomers = async (isCurrent = () => true) => {
+    if (!vehicleId && !lockCustomer) {
+      setCustomers([]);
+      setLoadingCustomers(false);
+      return;
+    }
     setLoadingCustomers(true);
     try {
-      const data = await customerService.list({ sort: 'name' });
-      setCustomers(data.customers || []);
+      const data = lockCustomer
+        ? await customerService.getById(initialCustomerId)
+        : await customerService.list({ sort: 'name', vehicleId });
+      if (isCurrent()) setCustomers(lockCustomer ? [data.customer] : data.customers);
     } catch (err) {
-      setError(extractErrorMessage(err));
+      if (isCurrent()) setError(extractErrorMessage(err));
     } finally {
-      setLoadingCustomers(false);
+      if (isCurrent()) setLoadingCustomers(false);
     }
   };
 
   useEffect(() => {
-    loadCustomers();
-  }, []);
+    let active = true;
+    loadCustomers(() => active);
+    return () => { active = false; };
+  }, [vehicleId, initialCustomerId, lockCustomer]);
 
   const dropdownCustomers = useMemo(() => {
     if (isRepayment && !lockCustomer) {
@@ -90,7 +104,7 @@ export default function TransactionForm({
     setError('');
     setSuccessInfo('');
 
-    if (!customerId) {
+    if (!selectedCustomer) {
       setError(t('validation.selectCustomer'));
       return;
     }
@@ -122,6 +136,7 @@ export default function TransactionForm({
     try {
       const res = await transactionService.create({
         customerId,
+        vehicleId: vehicleId || undefined,
         transactionType: mode,
         amount: Math.round((numericAmount + Number.EPSILON) * 100) / 100,
         date,
@@ -151,6 +166,20 @@ export default function TransactionForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <ErrorAlert message={error} />
+      {!lockCustomer && (
+        <VehicleSelect
+          value={vehicleId}
+          disabled={submitting}
+          onChange={(id) => {
+            setError('');
+            setSuccessInfo('');
+            setCustomerId('');
+            setCustomers([]);
+            if (onVehicleChange) onVehicleChange(id);
+            else setFormVehicleId(id);
+          }}
+        />
+      )}
 
       {successInfo && !onCancel && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 flex items-center gap-2.5 text-sm text-emerald-800">
@@ -167,7 +196,7 @@ export default function TransactionForm({
           customers={dropdownCustomers}
           value={customerId}
           loading={loadingCustomers}
-          disabled={lockCustomer}
+          disabled={lockCustomer || !vehicleId || submitting}
           mode={mode}
           onChange={(selectedId) => {
             setCustomerId(selectedId);

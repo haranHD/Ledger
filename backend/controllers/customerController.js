@@ -4,6 +4,7 @@ const Counter = require('../models/Counter');
 const Transaction = require('../models/Transaction');
 const { isTransactionsSupported } = require('../config/db');
 const { AppError, asyncHandler } = require('../middleware/errorHandler');
+const { requireVehicle, withVehicleWrite } = require('../utils/vehicle');
 const { roundCurrency } = require('../utils/currency');
 const { withCustomerLock } = require('../utils/customerMutex');
 
@@ -64,15 +65,15 @@ async function getCustomerSummariesMap(customerIds = null, session = null) {
 }
 
 const getCustomers = asyncHandler(async (req, res) => {
-  const { search = '', pendingOnly = 'false', sort = 'newest' } = req.query;
+  const { search = '', pendingOnly = 'false', sort = 'newest', vehicleId = '' } = req.query;
 
-  const filter = {};
+  const filter = vehicleId ? { vehicleId: (await requireVehicle(vehicleId))._id } : {};
   if (search.trim()) {
     const regex = new RegExp(escapeRegex(search.trim()), 'i');
     filter.$or = [{ name: regex }, { phone: regex }, { customerId: regex }];
   }
 
-  const customers = await Customer.find(filter).sort({ createdAt: -1 }).lean();
+  const customers = await Customer.find(filter).sort({ createdAt: -1 }).populate('vehicleId', 'name').lean();
   const ids = customers.map((c) => c._id);
   const summaryMap = ids.length ? await getCustomerSummariesMap(ids) : new Map();
 
@@ -141,7 +142,7 @@ const getCustomerById = asyncHandler(async (req, res) => {
 });
 
 const createCustomer = asyncHandler(async (req, res) => {
-  const { name, phone, address = '', customerId: customId } = req.body;
+  const { name, phone, address = '', customerId: customId, vehicleId } = req.body;
 
   if (!name || !String(name).trim()) {
     throw new AppError('Customer name is required.', 400, 'REQUIRED_FIELD_MISSING');
@@ -163,15 +164,19 @@ const createCustomer = asyncHandler(async (req, res) => {
     );
   }
 
-  const customerId = customId && String(customId).trim()
-    ? String(customId).trim().toUpperCase()
-    : await generateCustomerId();
+  const customer = await withVehicleWrite(vehicleId, async (assignedVehicleId, session) => {
+    const customerId = customId && String(customId).trim()
+      ? String(customId).trim().toUpperCase()
+      : await generateCustomerId(session);
 
-  const customer = await Customer.create({
-    customerId,
-    name: String(name).trim(),
-    phone: cleanPhone,
-    address: String(address || '').trim(),
+    const [created] = await Customer.create([{
+      vehicleId: assignedVehicleId,
+      customerId,
+      name: String(name).trim(),
+      phone: cleanPhone,
+      address: String(address || '').trim(),
+    }], session ? { session } : {});
+    return created;
   });
 
   res.status(201).json({
@@ -195,7 +200,7 @@ const updateCustomer = asyncHandler(async (req, res) => {
     throw new AppError('Invalid customer ID.', 400, 'INVALID_CUSTOMER_ID');
   }
 
-  const { name, phone, address } = req.body;
+  const { name, phone, address, vehicleId } = req.body;
   const customer = await Customer.findById(id);
   if (!customer) {
     throw new AppError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
@@ -235,7 +240,26 @@ const updateCustomer = asyncHandler(async (req, res) => {
     customer.address = String(address).trim();
   }
 
-  await customer.save();
+  if (vehicleId !== undefined) {
+    await withVehicleWrite(vehicleId, (assignedVehicleId, session) => {
+      customer.vehicleId = assignedVehicleId;
+      // Use a targeted update so a transaction retry does not depend on Mongoose's dirty state.
+      return Customer.updateOne(
+        { _id: customer._id },
+        { $set: {
+          vehicleId: assignedVehicleId,
+          ...(name !== undefined && { name: customer.name }),
+          ...(phone !== undefined && { phone: customer.phone }),
+          ...(address !== undefined && { address: customer.address }),
+        } },
+        { session, runValidators: true }
+      ).then(({ matchedCount }) => {
+        if (!matchedCount) throw new AppError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
+      });
+    });
+  } else {
+    await customer.save();
+  }
 
   const summaryMap = await getCustomerSummariesMap([customer._id]);
   const summary = summaryMap.get(String(customer._id)) || {

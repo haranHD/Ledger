@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowUpDown, BookOpen, Edit3, Plus, Search, Trash2, Users } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import VehicleSelect from '../components/VehicleSelect';
+import { ArrowUpDown, BookOpen, Edit3, Plus, Search, Trash2, UserPlus, Users } from 'lucide-react';
 import { customerService, extractErrorMessage, extractSuccessMessage } from '../services/api';
 import { formatCurrency } from '../utils/formatCurrency';
 import { formatDate } from '../utils/formatDate';
@@ -9,6 +10,7 @@ import { BalanceStatusBadge } from '../components/Badge';
 import LoadingState from '../components/LoadingState';
 import ErrorAlert from '../components/ErrorAlert';
 import EmptyState from '../components/EmptyState';
+import AssignCustomerModal from '../components/AssignCustomerModal';
 import CustomerFormModal from '../components/CustomerFormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import SelectDropdown from '../components/common/SelectDropdown';
@@ -16,6 +18,8 @@ import { useToast } from '../hooks/useToast';
 
 export default function CustomersPage() {
   const { language, t } = useLanguage();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const vehicleId = searchParams.get('vehicleId') || '';
   const { showToast } = useToast();
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -25,6 +29,7 @@ export default function CustomersPage() {
   const [pendingOnly, setPendingOnly] = useState(false);
   const [sort, setSort] = useState('newest');
 
+  const [assignOpen, setAssignOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -37,6 +42,7 @@ export default function CustomersPage() {
         search: search.trim(),
         pendingOnly: pendingOnly ? 'true' : 'false',
         sort,
+        vehicleId,
       });
       setCustomers(data.customers || []);
     } catch (err) {
@@ -44,7 +50,7 @@ export default function CustomersPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, pendingOnly, sort]);
+  }, [search, pendingOnly, sort, vehicleId]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -83,18 +89,36 @@ export default function CustomersPage() {
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">{t('customers.subtitle')}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditingCustomer(null);
-            setFormOpen(true);
-          }}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors shadow-xs whitespace-nowrap"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          {t('customers.addCustomer')}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {vehicleId && (
+            <button
+              type="button"
+              onClick={() => setAssignOpen(true)}
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <UserPlus className="w-4 h-4 shrink-0" />
+              {t('vehicles.assignExisting')}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setEditingCustomer(null);
+              setFormOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors shadow-xs whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            {t('customers.addCustomer')}
+          </button>
+        </div>
       </div>
+
+      <VehicleSelect
+        value={vehicleId}
+        allowAll
+        onChange={(id) => setSearchParams(id ? { vehicleId: id } : {}, { replace: true })}
+      />
 
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-card flex flex-col md:flex-row md:items-center gap-3">
         <div className="relative flex-1">
@@ -148,12 +172,12 @@ export default function CustomersPage() {
             title={
               search || pendingOnly
                 ? t('customers.noMatchingTitle')
-                : t('customers.noCustomersTitle')
+                : t(vehicleId ? 'vehicles.noAssignedCustomers' : 'customers.noCustomersTitle')
             }
             description={
               search || pendingOnly
                 ? t('customers.noMatchingSub')
-                : t('customers.noCustomersSub')
+                : t(vehicleId ? 'vehicles.assignOrRegister' : 'customers.noCustomersSub')
             }
             action={
               !search &&
@@ -197,7 +221,7 @@ export default function CustomersPage() {
                         {customer.name}
                       </Link>
                       <div className="text-xs text-slate-500 font-mono mt-0.5">
-                        {customer.customerId}
+                        {customer.customerId} · {customer.vehicleId?.name}
                       </div>
                     </td>
                     <td className="py-3.5 px-4">
@@ -264,7 +288,24 @@ export default function CustomersPage() {
         )}
       </div>
 
+      {assignOpen && vehicleId && (
+        <AssignCustomerModal
+          key={vehicleId}
+          vehicleId={vehicleId}
+          onClose={() => setAssignOpen(false)}
+          onSuccess={() => {
+            if (search || pendingOnly) {
+              setSearch('');
+              setPendingOnly(false);
+            } else {
+              loadCustomers();
+            }
+          }}
+        />
+      )}
+
       <CustomerFormModal
+        vehicleId={vehicleId}
         isOpen={formOpen}
         onClose={() => {
           setFormOpen(false);
