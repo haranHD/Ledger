@@ -5,7 +5,7 @@ const Transaction = require('../models/Transaction');
 const { isTransactionsSupported } = require('../config/db');
 const { AppError, asyncHandler } = require('../middleware/errorHandler');
 const { requireVehicle, withVehicleWrite } = require('../utils/vehicle');
-const { roundCurrency } = require('../utils/currency');
+const { buildLedger, ledgerToday } = require('../utils/interest');
 const { withCustomerLock } = require('../utils/customerMutex');
 
 async function generateCustomerId(session = null) {
@@ -21,47 +21,34 @@ function escapeRegex(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-async function getCustomerSummariesMap(customerIds = null, session = null) {
-  const matchStage = customerIds
-    ? { customerId: { $in: customerIds.map((id) => new mongoose.Types.ObjectId(id)) } }
-    : {};
+async function getCustomerSummariesMap(customerIds, session = null, asOf) {
+  const transactions = await Transaction.find({ customerId: { $in: customerIds } })
+    .sort({ date: 1, createdAt: 1, _id: 1 })
+    .session(session)
+    .lean();
 
-  const agg = Transaction.aggregate([
-    ...(Object.keys(matchStage).length ? [{ $match: matchStage }] : []),
-    {
-      $group: {
-        _id: '$customerId',
-        totalLent: {
-          $sum: { $cond: [{ $eq: ['$transactionType', 'LENDING'] }, '$amount', 0] },
-        },
-        totalRepaid: {
-          $sum: { $cond: [{ $eq: ['$transactionType', 'REPAYMENT'] }, '$amount', 0] },
-        },
-        transactionCount: { $sum: 1 },
-        lastTransactionDate: { $max: '$date' },
-      },
-    },
-  ]);
-
-  if (session) {
-    agg.session(session);
+  const grouped = new Map();
+  for (const transaction of transactions) {
+    const id = String(transaction.customerId);
+    if (!grouped.has(id)) grouped.set(id, []);
+    grouped.get(id).push(transaction);
   }
 
-  const rows = await agg;
-  const map = new Map();
-  for (const row of rows) {
-    const totalLent = roundCurrency(row.totalLent);
-    const totalRepaid = roundCurrency(row.totalRepaid);
-    const outstandingBalance = roundCurrency(totalLent - totalRepaid);
-    map.set(String(row._id), {
-      totalLent,
-      totalRepaid,
-      outstandingBalance,
-      transactionCount: row.transactionCount,
-      lastTransactionDate: row.lastTransactionDate || null,
-    });
+  const today = ledgerToday();
+  return new Map([...grouped].map(([id, rows]) => [
+    id,
+    buildLedger(rows, asOf ?? today, { includeFuture: !asOf, interestThrough: today }).summary,
+  ]));
+}
+
+function getAsOf(req) {
+  const { asOf } = req.query;
+  if (asOf === undefined) return undefined;
+  if (typeof asOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(asOf) ||
+      !Number.isFinite(Date.parse(asOf)) || new Date(asOf).toISOString().slice(0, 10) !== asOf) {
+    throw new AppError('Please provide a valid transaction date.', 400, 'INVALID_DATE');
   }
-  return map;
+  return asOf;
 }
 
 const getCustomers = asyncHandler(async (req, res) => {
@@ -75,7 +62,7 @@ const getCustomers = asyncHandler(async (req, res) => {
 
   const customers = await Customer.find(filter).sort({ createdAt: -1 }).populate('vehicleId', 'name').lean();
   const ids = customers.map((c) => c._id);
-  const summaryMap = ids.length ? await getCustomerSummariesMap(ids) : new Map();
+  const summaryMap = ids.length ? await getCustomerSummariesMap(ids, null, getAsOf(req)) : new Map();
 
   let enriched = customers.map((customer) => {
     const summary = summaryMap.get(String(customer._id)) || {
@@ -123,7 +110,7 @@ const getCustomerById = asyncHandler(async (req, res) => {
     throw new AppError('Customer not found.', 404, 'CUSTOMER_NOT_FOUND');
   }
 
-  const summaryMap = await getCustomerSummariesMap([customer._id]);
+  const summaryMap = await getCustomerSummariesMap([customer._id], null, getAsOf(req));
   const summary = summaryMap.get(String(customer._id)) || {
     totalLent: 0,
     totalRepaid: 0,

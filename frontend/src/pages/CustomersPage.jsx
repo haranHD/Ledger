@@ -18,6 +18,10 @@ import { useToast } from '../hooks/useToast';
 
 export default function CustomersPage() {
   const { language, t } = useLanguage();
+  const formatInterestRate = new Intl.NumberFormat(language, {
+    style: 'percent',
+    maximumFractionDigits: 2,
+  });
   const [searchParams, setSearchParams] = useSearchParams();
   const vehicleId = searchParams.get('vehicleId') || '';
   const { showToast } = useToast();
@@ -205,6 +209,7 @@ export default function CustomersPage() {
                   <th className="py-3 px-4">{t('customers.tableRegistered')}</th>
                   <th className="py-3 px-4 text-right">{t('customers.tableTotalLent')}</th>
                   <th className="py-3 px-4 text-right">{t('customers.tableRepaid')}</th>
+                  <th className="py-3 px-4 text-right">{t('customers.tableInterest')}</th>
                   <th className="py-3 px-4 text-right">{t('customers.tableOutstanding')}</th>
                   <th className="py-3 px-4">{t('common.status')}</th>
                   <th className="py-3 px-5 text-right">{t('common.actions')}</th>
@@ -240,6 +245,18 @@ export default function CustomersPage() {
                     </td>
                     <td className="py-3.5 px-4 text-right tabular-nums text-emerald-700 whitespace-nowrap">
                       {formatCurrency(customer.totalRepaid, language)}
+                    </td>
+                    <td className="py-3.5 px-4 text-right tabular-nums text-slate-700">
+                      <div className="whitespace-nowrap">{formatCurrency(customer.totalInterest, language)}</div>
+                      {customer.openLoanInterestRates?.length > 0 && (
+                        <div className="mt-0.5 text-xs text-slate-500">
+                          {t('customers.monthlyRates', {
+                            rates: customer.openLoanInterestRates
+                              .map((rate) => formatInterestRate.format(rate / 100))
+                              .join(', '),
+                          })}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-right font-semibold tabular-nums text-slate-900 whitespace-nowrap">
                       {formatCurrency(customer.outstandingBalance, language)}

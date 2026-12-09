@@ -34,6 +34,7 @@ export default function TransactionForm({
   const [customerId, setCustomerId] = useState(initialCustomerId);
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState(getTodayInputValue());
+  const [monthlyInterestRate, setMonthlyInterestRate] = useState('2');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -51,9 +52,10 @@ export default function TransactionForm({
     }
     setLoadingCustomers(true);
     try {
+      const asOf = isRepayment && date ? date : undefined;
       const data = lockCustomer
-        ? await customerService.getById(initialCustomerId)
-        : await customerService.list({ sort: 'name', vehicleId });
+        ? await customerService.getById(initialCustomerId, { asOf })
+        : await customerService.list({ sort: 'name', vehicleId, asOf });
       if (isCurrent()) setCustomers(lockCustomer ? [data.customer] : data.customers);
     } catch (err) {
       if (isCurrent()) setError(extractErrorMessage(err));
@@ -62,11 +64,12 @@ export default function TransactionForm({
     }
   };
 
+  const repaymentDate = isRepayment ? date : undefined;
   useEffect(() => {
     let active = true;
     loadCustomers(() => active);
     return () => { active = false; };
-  }, [vehicleId, initialCustomerId, lockCustomer]);
+  }, [vehicleId, initialCustomerId, lockCustomer, repaymentDate]);
 
   const dropdownCustomers = useMemo(() => {
     if (isRepayment && !lockCustomer) {
@@ -140,6 +143,7 @@ export default function TransactionForm({
         transactionType: mode,
         amount: Math.round((numericAmount + Number.EPSILON) * 100) / 100,
         date,
+        ...(!isRepayment && { monthlyInterestRate: Number(monthlyInterestRate) }),
         description: description.trim(),
       });
 
@@ -284,12 +288,37 @@ export default function TransactionForm({
           <input
             type="date"
             value={date}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => {
+              if (isRepayment) {
+                setCustomers([]);
+                setLoadingCustomers(true);
+              }
+              setDate(e.target.value);
+            }}
             className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 tabular-nums"
             required
           />
         </div>
       </div>
+
+      {!isRepayment && (
+        <label className="block text-sm font-medium text-slate-700">
+          {t('lending.monthlyInterestRate')}
+          <input
+            type="number"
+            min="0"
+            max="100"
+            step="0.01"
+            value={monthlyInterestRate}
+            onChange={(e) => setMonthlyInterestRate(e.target.value)}
+            className="mt-1.5 block w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            required
+          />
+          <span className="mt-1.5 block text-xs font-normal text-slate-500">
+            {t('lending.monthlyInterestTiming')}
+          </span>
+        </label>
+      )}
 
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1.5">
@@ -348,6 +377,7 @@ export default function TransactionForm({
           type="submit"
           disabled={
             submitting ||
+            (isRepayment && loadingCustomers) ||
             exceedsBalance ||
             (isRepayment && selectedCustomer && existingBalance <= 0)
           }

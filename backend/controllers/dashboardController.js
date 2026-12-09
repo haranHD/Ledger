@@ -40,12 +40,13 @@ const getDashboardSummary = asyncHandler(async (req, res) => {
 
   const totalLent = roundCurrency(totals.totalLent);
   const totalCollected = roundCurrency(totals.totalCollected);
-  const totalOutstanding = roundCurrency(totalLent - totalCollected);
 
   const summaryMap = allCustomers.length
     ? await getCustomerSummariesMap(allCustomers.map((c) => c._id))
     : new Map();
 
+  const totalOutstanding = roundCurrency([...summaryMap.values()]
+    .reduce((sum, row) => sum + row.outstandingBalance, 0));
   const customerCounts = new Map();
   for (const customer of allCustomers) {
     const vehicleId = String(customer.vehicleId);
@@ -191,11 +192,12 @@ const getReports = asyncHandler(async (req, res) => {
   const totals = customerBreakdown.reduce((sum, row) => ({
     totalLent: sum.totalLent + row.totalLent,
     totalRepaid: sum.totalRepaid + row.totalRepaid,
+    totalOutstanding: sum.totalOutstanding + row.outstandingBalance,
     totalTransactions: sum.totalTransactions + row.transactionCount,
-  }), { totalLent: 0, totalRepaid: 0, totalTransactions: 0 });
+  }), { totalLent: 0, totalRepaid: 0, totalOutstanding: 0, totalTransactions: 0 });
   const totalLent = roundCurrency(totals.totalLent);
   const totalRepaid = roundCurrency(totals.totalRepaid);
-  const totalOutstanding = roundCurrency(totalLent - totalRepaid);
+  const totalOutstanding = roundCurrency(totals.totalOutstanding);
 
   if (exportFormat === 'csv') {
     const labels = CSV_LABELS[locale];

@@ -166,6 +166,7 @@ test('3. Lending & Repayment business logic, running balance, Tamil notes, and e
   const zeroTx = await request('POST', '/api/transactions', {
     customerId: customerA._id,
     transactionType: 'LENDING',
+    monthlyInterestRate: 0,
     amount: 0,
     date: '2026-12-06',
   });
@@ -185,6 +186,7 @@ test('3. Lending & Repayment business logic, running balance, Tamil notes, and e
   const l1 = await request('POST', '/api/transactions', {
     customerId: customerA._id,
     transactionType: 'LENDING',
+    monthlyInterestRate: 0,
     amount: 5000,
     date: '2026-12-06',
     description: 'First lending',
@@ -196,6 +198,7 @@ test('3. Lending & Repayment business logic, running balance, Tamil notes, and e
   const l2 = await request('POST', '/api/transactions', {
     customerId: customerA._id,
     transactionType: 'LENDING',
+    monthlyInterestRate: 0,
     amount: 2000,
     date: '2026-12-07',
     description: 'மாதாந்திர கடன்',
@@ -335,6 +338,7 @@ test('Vehicle filters isolate customers, transactions, and exports while preserv
     customerId: customer._id,
     vehicleId: secondVehicleId,
     transactionType: 'LENDING',
+    monthlyInterestRate: 0,
     amount: 100,
     date: '2026-12-10',
   });
@@ -349,6 +353,7 @@ test('Vehicle filters isolate customers, transactions, and exports while preserv
     customerId: otherCustomer.data.customer._id,
     vehicleId: secondVehicleId,
     transactionType: 'LENDING',
+    monthlyInterestRate: 0,
     amount: 200,
     date: '2026-12-10',
   });
@@ -383,6 +388,7 @@ test('Migration assigns existing customers to a default vehicle and preserves th
   await Transaction.create({
     customerId: insertedId,
     transactionType: 'LENDING',
+    monthlyInterestRate: 0,
     amount: 150,
     date: new Date('2025-01-01'),
   });
@@ -458,4 +464,54 @@ test('A vehicle cannot be deleted concurrently with a successful customer assign
     (customerResult.status === 201 && deleteResult.status === 409) ||
     (customerResult.status === 404 && deleteResult.status === 200)
   );
+});
+
+test('Monthly interest follows each loan anniversary and uses the remaining principal', async () => {
+  const registration = await request('POST', '/api/customers', {
+    vehicleId: firstVehicleId,
+    name: 'Interest Customer',
+    phone: '9876555555',
+  });
+  assert.equal(registration.status, 201);
+  const id = registration.data.customer._id;
+  const loan = { customerId: id, transactionType: 'LENDING', amount: 1000, date: '2024-01-31' };
+
+  const invalid = await request('POST', '/api/transactions', { ...loan, monthlyInterestRate: -1 });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.data.errorCode, 'INVALID_INTEREST_RATE');
+
+  const lending = await request('POST', '/api/transactions', loan);
+  assert.equal(lending.status, 201);
+  assert.equal(lending.data.transaction.monthlyInterestRate, 2);
+
+  const secondLoan = await request('POST', '/api/transactions', {
+    ...loan, amount: 100, date: '2024-02-05', monthlyInterestRate: 5,
+  });
+  assert.equal(secondLoan.status, 201);
+  assert.equal(secondLoan.data.transaction.monthlyInterestRate, 5);
+
+  const before = await request('GET', `/api/customers/${id}?asOf=2024-02-28`);
+  assert.equal(before.data.customer.outstandingBalance, 1100);
+  const firstCharge = await request('GET', `/api/customers/${id}?asOf=2024-02-29`);
+  assert.equal(firstCharge.data.customer.outstandingBalance, 1120);
+
+  const customers = await request('GET', '/api/customers?search=Interest%20Customer&asOf=2024-02-29');
+  assert.equal(customers.status, 200);
+  assert.equal(customers.data.customers[0].totalInterest, 20);
+  assert.deepEqual(customers.data.customers[0].openLoanInterestRates, [2, 5]);
+
+  const repayment = await request('POST', '/api/transactions', {
+    customerId: id, transactionType: 'REPAYMENT', amount: 520, date: '2024-03-01',
+  });
+  assert.equal(repayment.status, 201);
+
+  const ledger = await request('GET', `/api/customers/${id}/ledger?endDate=2024-03-31`);
+  assert.equal(ledger.status, 200);
+  assert.deepEqual(
+    ledger.data.ledger.filter(({ transactionType }) => transactionType === 'INTEREST')
+      .map(({ date, amount }) => [date.slice(0, 10), amount]),
+    [['2024-02-29', 20], ['2024-03-05', 5], ['2024-03-31', 10]]
+  );
+  assert.equal(ledger.data.filterSummary.filteredInterest, 35);
+  assert.equal(ledger.data.ledger.at(-1).runningBalance, 615);
 });

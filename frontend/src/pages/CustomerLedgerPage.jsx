@@ -136,7 +136,7 @@ export default function CustomerLedgerPage() {
       </div>
 
       {/* Customer Totals */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard
           label={t('ledger.totalAmountGiven')}
           value={formatCurrency(customer.totalLent, language)}
@@ -148,6 +148,12 @@ export default function CustomerLedgerPage() {
           value={formatCurrency(customer.totalRepaid, language)}
           icon={ArrowDownLeft}
           accent="emerald"
+        />
+        <StatCard
+          label={t('ledger.totalInterest')}
+          value={formatCurrency(customer.totalInterest ?? 0, language)}
+          icon={Wallet}
+          accent="amber"
         />
         <StatCard
           label={t('ledger.outstandingBalance')}
@@ -237,7 +243,7 @@ export default function CustomerLedgerPage() {
                   </tr>
                 )}
                 {ledger.map((entry) => {
-                  const isLending = entry.transactionType === 'LENDING';
+                  const increasesBalance = entry.transactionType !== 'REPAYMENT';
                   return (
                     <tr key={entry._id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3.5 px-5 text-xs font-medium text-slate-700 tabular-nums whitespace-nowrap">
@@ -247,14 +253,16 @@ export default function CustomerLedgerPage() {
                         <TransactionTypeBadge type={entry.transactionType} />
                       </td>
                       <td className="py-3.5 px-4 text-xs text-slate-600 max-w-xs">
-                        {entry.description || '—'}
+                        {entry.transactionType === 'INTEREST'
+                          ? t('ledger.interestRate', { rate: entry.monthlyInterestRate })
+                          : entry.description || '—'}
                       </td>
                       <td
                         className={`py-3.5 px-4 text-right font-semibold tabular-nums whitespace-nowrap ${
-                          isLending ? 'text-blue-700' : 'text-emerald-700'
+                          increasesBalance ? 'text-blue-700' : 'text-emerald-700'
                         }`}
                       >
-                        {isLending ? '+' : '−'} {formatCurrency(entry.amount, language)}
+                        {increasesBalance ? '+' : '−'} {formatCurrency(entry.amount, language)}
                       </td>
                       <td className="py-3.5 px-5 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                         {formatCurrency(entry.runningBalance, language)}

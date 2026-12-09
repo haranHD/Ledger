@@ -27,6 +27,7 @@ const transactionSchema = new mongoose.Schema(
         message: 'Amount must be greater than zero',
       },
     },
+    monthlyInterestRate: { type: Number, min: 0, max: 100 },
     date: {
       type: Date,
       required: [true, 'Transaction date is required'],

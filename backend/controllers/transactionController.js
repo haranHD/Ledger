@@ -6,7 +6,7 @@ const { AppError, asyncHandler } = require('../middleware/errorHandler');
 const { roundCurrency, toPaise, formatINR } = require('../utils/currency');
 const { requireVehicle } = require('../utils/vehicle');
 const { withCustomerLock } = require('../utils/customerMutex');
-const { getCustomerSummariesMap } = require('./customerController');
+const { buildLedger, DEFAULT_MONTHLY_INTEREST_RATE, ledgerToday } = require('../utils/interest');
 
 function escapeRegex(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -40,7 +40,7 @@ function parseTransactionDate(value) {
   return parsed;
 }
 
-async function executeCustomerTransaction({ customerId, vehicleId, transactionType, amount, date, description }) {
+async function executeCustomerTransaction({ customerId, vehicleId, transactionType, amount, date, description, monthlyInterestRate }) {
   return withCustomerLock(customerId, async () => {
     const runOperation = async (session = null) => {
       const customer = await Customer.findOneAndUpdate(
@@ -53,15 +53,17 @@ async function executeCustomerTransaction({ customerId, vehicleId, transactionTy
         throw new AppError('Selected customer was not found.', 404, 'CUSTOMER_NOT_FOUND');
       }
 
-      const summaryMap = await getCustomerSummariesMap([customer._id], session);
-      const current = summaryMap.get(String(customer._id)) || {
-        totalLent: 0,
-        totalRepaid: 0,
-        outstandingBalance: 0,
-        transactionCount: 0,
-      };
+      const transactions = await Transaction.find({ customerId: customer._id })
+        .sort({ date: 1, createdAt: 1, _id: 1 })
+        .session(session)
+        .lean();
 
+      const today = ledgerToday();
       if (transactionType === 'REPAYMENT') {
+        const current = buildLedger(transactions, date.toISOString().slice(0, 10), {
+          includeFuture: false,
+          interestThrough: today,
+        }).summary;
         if (toPaise(current.outstandingBalance) <= 0) {
           throw new AppError(
             `${customer.name} currently has no outstanding balance to repay.`,
@@ -86,28 +88,34 @@ async function executeCustomerTransaction({ customerId, vehicleId, transactionTy
         }
       }
 
-      const [createdTx] = await Transaction.create(
-        [
-          {
-            customerId: customer._id,
-            transactionType,
-            amount,
-            date,
-            description,
-          },
-        ],
-        session ? { session } : {}
-      );
+      const createdTx = new Transaction({
+        customerId: customer._id,
+        transactionType,
+        amount,
+        date,
+        description,
+        monthlyInterestRate,
+      });
+      // Stable sorting keeps the new entry after existing entries with the same date.
+      const proposed = [...transactions, createdTx.toObject()].sort((a, b) => a.date - b.date);
+      const { entries, summary } = buildLedger(proposed, today);
 
-      const totalLent =
-        transactionType === 'LENDING'
-          ? roundCurrency(current.totalLent + amount)
-          : current.totalLent;
-      const totalRepaid =
-        transactionType === 'REPAYMENT'
-          ? roundCurrency(current.totalRepaid + amount)
-          : current.totalRepaid;
-      const outstandingBalance = roundCurrency(totalLent - totalRepaid);
+      if (transactionType === 'REPAYMENT') {
+        const previousBalances = new Map(buildLedger(transactions, today).entries
+          .filter((entry) => entry.transactionType === 'REPAYMENT')
+          .map((entry) => [String(entry._id), entry.runningBalance]));
+        const overpaid = entries.some((entry) => entry.transactionType === 'REPAYMENT' &&
+          entry.runningBalance < Math.min(0, previousBalances.get(String(entry._id)) ?? 0));
+        if (overpaid) {
+          throw new AppError(
+            'This repayment would overpay the balance on this date or a later recorded payment date.',
+            400,
+            'REPAYMENT_OVERPAYS_LEDGER'
+          );
+        }
+      }
+
+      await createdTx.save(session ? { session } : {});
 
       return {
         transaction: {
@@ -123,10 +131,7 @@ async function executeCustomerTransaction({ customerId, vehicleId, transactionTy
           _id: customer._id,
           customerId: customer.customerId,
           name: customer.name,
-          totalLent,
-          totalRepaid,
-          outstandingBalance,
-          transactionCount: current.transactionCount + 1,
+          ...summary,
         },
       };
     };
@@ -149,7 +154,7 @@ async function executeCustomerTransaction({ customerId, vehicleId, transactionTy
 }
 
 const createTransaction = asyncHandler(async (req, res) => {
-  const { customerId, vehicleId, transactionType, amount, date, description = '' } = req.body;
+  const { customerId, vehicleId, transactionType, amount, date, description = '', monthlyInterestRate } = req.body;
 
   if (!customerId || !mongoose.Types.ObjectId.isValid(customerId)) {
     throw new AppError('Please select a valid customer.', 400, 'INVALID_CUSTOMER_ID');
@@ -177,12 +182,23 @@ const createTransaction = asyncHandler(async (req, res) => {
     throw new AppError('Transaction date is required.', 400, 'REQUIRED_FIELD_MISSING');
   }
   const parsedDate = parseTransactionDate(date);
+  if (!Number.isFinite(parsedDate.getTime()) ||
+      (/^\d{4}-\d{2}-\d{2}$/.test(date) && parsedDate.toISOString().slice(0, 10) !== date)) {
+    throw new AppError('Please provide a valid transaction date.', 400, 'INVALID_DATE');
+  }
+
+  const rate = monthlyInterestRate === undefined ? DEFAULT_MONTHLY_INTEREST_RATE : monthlyInterestRate;
+  if (normalizedType === 'LENDING' && (typeof rate !== 'number' || !Number.isFinite(rate) ||
+      rate < 0 || rate > 100)) {
+    throw new AppError('Monthly interest rate must be between 0 and 100%.', 400, 'INVALID_INTEREST_RATE');
+  }
 
   const result = await executeCustomerTransaction({
     customerId,
     vehicleId: vehicleId ? (await requireVehicle(vehicleId))._id : null,
     transactionType: normalizedType,
     amount: roundedAmount,
+    monthlyInterestRate: normalizedType === 'LENDING' ? rate : undefined,
     date: parsedDate,
     description: String(description || '').trim(),
   });
@@ -280,6 +296,7 @@ const getTransactions = asyncHandler(async (req, res) => {
             _id: 1,
             transactionType: 1,
             amount: 1,
+            monthlyInterestRate: 1,
             date: 1,
             description: 1,
             createdAt: 1,
@@ -345,24 +362,7 @@ const getCustomerLedger = asyncHandler(async (req, res) => {
     .sort({ date: 1, createdAt: 1, _id: 1 })
     .lean();
 
-  let runningBalance = 0;
-  let totalLent = 0;
-  let totalRepaid = 0;
-
-  const fullLedger = allTransactions.map((tx) => {
-    if (tx.transactionType === 'LENDING') {
-      totalLent = roundCurrency(totalLent + tx.amount);
-      runningBalance = roundCurrency(runningBalance + tx.amount);
-    } else {
-      totalRepaid = roundCurrency(totalRepaid + tx.amount);
-      runningBalance = roundCurrency(runningBalance - tx.amount);
-    }
-
-    return {
-      ...tx,
-      runningBalance,
-    };
-  });
+  const { entries: fullLedger, summary } = buildLedger(allTransactions);
 
   const start = parseDateBound(startDate, false);
   const end = parseDateBound(endDate, true);
@@ -370,6 +370,7 @@ const getCustomerLedger = asyncHandler(async (req, res) => {
   let openingBalance = 0;
   let filteredLent = 0;
   let filteredRepaid = 0;
+  let filteredInterest = 0;
 
   const ledgerEntries = fullLedger.filter((entry) => {
     const entryDate = new Date(entry.date);
@@ -382,6 +383,8 @@ const getCustomerLedger = asyncHandler(async (req, res) => {
     }
     if (entry.transactionType === 'LENDING') {
       filteredLent = roundCurrency(filteredLent + entry.amount);
+    } else if (entry.transactionType === 'INTEREST') {
+      filteredInterest = roundCurrency(filteredInterest + entry.amount);
     } else {
       filteredRepaid = roundCurrency(filteredRepaid + entry.amount);
     }
@@ -392,10 +395,7 @@ const getCustomerLedger = asyncHandler(async (req, res) => {
     success: true,
     customer: {
       ...customer,
-      totalLent,
-      totalRepaid,
-      outstandingBalance: roundCurrency(totalLent - totalRepaid),
-      transactionCount: fullLedger.length,
+      ...summary,
     },
     ledger: ledgerEntries,
     filterSummary: {
@@ -403,6 +403,7 @@ const getCustomerLedger = asyncHandler(async (req, res) => {
       openingBalance: roundCurrency(openingBalance),
       filteredLent,
       filteredRepaid,
+      filteredInterest,
       totalEntriesInRange: ledgerEntries.length,
     },
   });

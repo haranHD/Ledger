@@ -173,6 +173,8 @@
     "tableRegistered": "பதிவு தேதி",
     "tableTotalLent": "வழங்கிய கடன்",
     "tableRepaid": "வசூல் தொகை",
+    "tableInterest": "சேர்க்கப்பட்ட வட்டி",
+    "monthlyRates": "மாதம் {{rates}}",
     "tableOutstanding": "நிலுவைத் தொகை",
     "openLedger": "கணக்கேடு",
     "editCustomerAria": "{{name}} விவரத்தைத் திருத்து",
@@ -188,6 +190,8 @@
     "loadingCustomers": "வாடிக்கையாளர்கள் ஏற்றப்படுகின்றனர்..."
   },
   "lending": {
+    "monthlyInterestRate": "மாதாந்திர வட்டி விகிதம் (%)",
+    "monthlyInterestTiming": "பணம் வழங்கிய ஒரு மாதத்திற்குப் பிறகு தொடங்கி, மீதமுள்ள அசல் தொகைக்கு ஒவ்வொரு மாதமும் வட்டி சேர்க்கப்படும்.",
     "title": "கடன் வழங்குதல்",
     "navLabel": "கடன் வழங்குதல்",
     "modalTitle": "கடன் வழங்குதல்",
@@ -234,6 +238,9 @@
     "noCustomersWithPending": "தற்போது நிலுவைத் தொகை உள்ள வாடிக்கையாளர்கள் இல்லை"
   },
   "ledger": {
+    "totalInterest": "மொத்த வட்டி",
+    "typeInterest": "வட்டி",
+    "interestRate": "{{rate}}% மாதாந்திர வட்டி",
     "title": "வாடிக்கையாளர் கணக்கேடு",
     "totalAmountGiven": "மொத்தம் வழங்கிய கடன்",
     "totalAmountReceived": "மொத்தம் பெற்ற தொகை",
@@ -360,6 +367,8 @@
     "INVALID_PHONE_NUMBER": "சரியான தொலைபேசி எண்ணை உள்ளிடவும்.",
     "INVALID_TRANSACTION_TYPE": "தவறான பரிவர்த்தனை வகை.",
     "INVALID_AMOUNT": "பரிவர்த்தனை தொகை பூஜ்ஜியத்தை விட அதிகமாக இருக்க வேண்டும்.",
+    "REPAYMENT_OVERPAYS_LEDGER": "இந்தத் தேதியில் அல்லது பின்னர் பதிவுசெய்த கட்டணத் தேதியில், இந்தக் கட்டணம் நிலுவைத் தொகையை மீறும்.",
+    "INVALID_INTEREST_RATE": "மாதாந்திர வட்டி விகிதம் 0 முதல் 100% வரை இருக்க வேண்டும்.",
     "INVALID_DATE": "சரியான பரிவர்த்தனை தேதியை உள்ளிடவும்.",
     "NO_OUTSTANDING_BALANCE": "{{name}} கணக்கில் செலுத்த நிலுவைத் தொகை இல்லை.",
     "INSUFFICIENT_OUTSTANDING_BALANCE": "வசூல் தொகை நிலுவைத் தொகையை ({{balance}}) விட அதிகமாக இருக்கக்கூடாது.",

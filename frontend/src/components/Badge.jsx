@@ -3,6 +3,13 @@ import { useTranslation } from 'react-i18next';
 
 export function TransactionTypeBadge({ type }) {
   const { t } = useTranslation();
+  if (type === 'INTEREST') {
+    return (
+      <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-800">
+        {t('ledger.typeInterest')}
+      </span>
+    );
+  }
   const isLending = type === 'LENDING';
   return (
     <span
