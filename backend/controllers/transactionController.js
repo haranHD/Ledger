@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Customer = require('../models/Customer');
 const Transaction = require('../models/Transaction');
+const Vehicle = require('../models/Vehicle');
 const { isTransactionsSupported } = require('../config/db');
 const { AppError, asyncHandler } = require('../middleware/errorHandler');
 const { roundCurrency, toPaise, formatINR } = require('../utils/currency');
@@ -115,6 +116,7 @@ async function executeCustomerTransaction({ customerId, vehicleId, transactionTy
         }
       }
 
+      const vehicle = await Vehicle.findById(customer.vehicleId).select('name').session(session).lean();
       await createdTx.save(session ? { session } : {});
 
       return {
@@ -125,6 +127,7 @@ async function executeCustomerTransaction({ customerId, vehicleId, transactionTy
             customerId: customer.customerId,
             name: customer.name,
             phone: customer.phone,
+            vehicleName: vehicle?.name ?? null,
           },
         },
         customerSummary: {

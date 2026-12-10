@@ -25,10 +25,7 @@ export default function TransactionModal({
         initialCustomerId={initialCustomerId}
         lockCustomer={lockCustomer}
         onCancel={onClose}
-        onSuccess={(res) => {
-          onSuccess?.(res);
-          onClose();
-        }}
+        onSuccess={onSuccess}
       />
     </Modal>
   );

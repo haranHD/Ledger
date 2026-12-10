@@ -1,6 +1,6 @@
 import VehicleSelect from './VehicleSelect';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, CheckCircle2, Info } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, CheckCircle2, Info, MessageCircle } from 'lucide-react';
 import ErrorAlert from './ErrorAlert';
 import CustomerSelect from './CustomerSelect';
 import {
@@ -10,9 +10,31 @@ import {
   transactionService,
 } from '../services/api';
 import { formatCurrency } from '../utils/formatCurrency';
-import { getTodayInputValue } from '../utils/formatDate';
+import { formatDate, getTodayInputValue } from '../utils/formatDate';
 import { useLanguage } from '../hooks/useLanguage';
 import { useToast } from '../hooks/useToast';
+
+const WHATSAPP_SENDER = '9025451148';
+
+function buildTransactionWhatsAppUrl(transaction, language, t) {
+  const raw = transaction.customer.phone.replace(/[\s()-]/g, '');
+  let recipient;
+  if (/^[0-9]{10}$/.test(raw)) recipient = `91${raw}`;
+  else if (/^\+[1-9]\d{6,14}$/.test(raw)) recipient = raw.slice(1);
+  else if (/^0091\d{10}$/.test(raw)) recipient = raw.slice(2);
+  else if (/^91\d{10}$/.test(raw)) recipient = raw;
+  else if (/^0\d{10}$/.test(raw)) recipient = `91${raw.slice(1)}`;
+  if (!recipient) return null;
+
+  const message = t(transaction.transactionType === 'REPAYMENT' ? 'whatsapp.repayment' : 'whatsapp.lending', {
+    name: transaction.customer.name,
+    vehicle: transaction.customer.vehicleName ?? '—',
+    amount: formatCurrency(transaction.amount, language),
+    date: formatDate(transaction.date, language),
+    rate: transaction.monthlyInterestRate,
+  });
+  return `https://wa.me/${recipient}?text=${encodeURIComponent(message)}`;
+}
 
 export default function TransactionForm({
   mode = 'LENDING',
@@ -38,7 +60,7 @@ export default function TransactionForm({
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [successInfo, setSuccessInfo] = useState('');
+  const [successInfo, setSuccessInfo] = useState(null);
 
   useEffect(() => {
     setCustomerId(initialCustomerId || '');
@@ -105,7 +127,7 @@ export default function TransactionForm({
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    setSuccessInfo('');
+    setSuccessInfo(null);
 
     if (!selectedCustomer) {
       setError(t('validation.selectCustomer'));
@@ -152,13 +174,13 @@ export default function TransactionForm({
         isRepayment ? 'notifications.REPAYMENT_RECORDED' : 'notifications.LENDING_RECORDED'
       );
       showToast(localizedMsg);
-      setSuccessInfo(localizedMsg);
+      setSuccessInfo({ message: localizedMsg, transaction: res.transaction });
       setAmount('');
       setDescription('');
       if (isRepayment && !lockCustomer && Number(res?.customerSummary?.outstandingBalance || 0) <= 0) {
         setCustomerId('');
       }
-      await loadCustomers();
+      if (!onCancel) await loadCustomers();
       onSuccess?.(res);
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -166,6 +188,49 @@ export default function TransactionForm({
       setSubmitting(false);
     }
   };
+
+  const whatsappUrl = successInfo && buildTransactionWhatsAppUrl(successInfo.transaction, language, t);
+  const successPanel = successInfo && (
+    <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 space-y-2 text-sm text-emerald-800">
+      <div className="flex items-center gap-2.5">
+        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+        <span>{successInfo.message}</span>
+      </div>
+      {whatsappUrl ? (
+        <>
+          <p className="text-xs text-slate-600">{t('whatsapp.sender', { phone: WHATSAPP_SENDER })}</p>
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-800"
+          >
+            <MessageCircle className="w-4 h-4" />
+            {t('whatsapp.send')}
+          </a>
+        </>
+      ) : (
+        <p className="text-xs text-slate-600">{t('whatsapp.invalidPhone')}</p>
+      )}
+    </div>
+  );
+
+  if (onCancel && successInfo) {
+    return (
+      <div className="space-y-4">
+        {successPanel}
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            {t('common.closeModal')}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
@@ -176,7 +241,7 @@ export default function TransactionForm({
           disabled={submitting}
           onChange={(id) => {
             setError('');
-            setSuccessInfo('');
+            setSuccessInfo(null);
             setCustomerId('');
             setCustomers([]);
             if (onVehicleChange) onVehicleChange(id);
@@ -185,12 +250,7 @@ export default function TransactionForm({
         />
       )}
 
-      {successInfo && !onCancel && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 flex items-center gap-2.5 text-sm text-emerald-800">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{successInfo}</span>
-        </div>
-      )}
+      {successPanel}
 
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1.5">
@@ -205,7 +265,7 @@ export default function TransactionForm({
           onChange={(selectedId) => {
             setCustomerId(selectedId);
             setError('');
-            setSuccessInfo('');
+            setSuccessInfo(null);
           }}
         />
       </div>

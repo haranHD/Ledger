@@ -483,6 +483,9 @@ test('Monthly interest follows each loan anniversary and uses the remaining prin
   const lending = await request('POST', '/api/transactions', loan);
   assert.equal(lending.status, 201);
   assert.equal(lending.data.transaction.monthlyInterestRate, 2);
+  assert.equal(lending.data.transaction.customer.name, 'Interest Customer');
+  assert.equal(lending.data.transaction.customer.phone, '9876555555');
+  assert.ok(lending.data.transaction.customer.vehicleName);
 
   const secondLoan = await request('POST', '/api/transactions', {
     ...loan, amount: 100, date: '2024-02-05', monthlyInterestRate: 5,
@@ -504,6 +507,8 @@ test('Monthly interest follows each loan anniversary and uses the remaining prin
     customerId: id, transactionType: 'REPAYMENT', amount: 520, date: '2024-03-01',
   });
   assert.equal(repayment.status, 201);
+  assert.deepEqual(repayment.data.transaction.customer, lending.data.transaction.customer);
+  assert.equal(repayment.data.transaction.amount, 520);
 
   const ledger = await request('GET', `/api/customers/${id}/ledger?endDate=2024-03-31`);
   assert.equal(ledger.status, 200);
@@ -514,4 +519,24 @@ test('Monthly interest follows each loan anniversary and uses the remaining prin
   );
   assert.equal(ledger.data.filterSummary.filteredInterest, 35);
   assert.equal(ledger.data.ledger.at(-1).runningBalance, 615);
+});
+
+test('Customer mobile numbers are required and accept exactly ten digits', async () => {
+  const customer = { name: 'Mobile Validation', vehicleId: firstVehicleId };
+  const missing = await request('POST', '/api/customers', customer);
+  assert.equal(missing.status, 400);
+  assert.equal(missing.data.errorCode, 'REQUIRED_FIELD_MISSING');
+
+  for (const phone of ['987654321', '98765432100', '+919876543210', '98765abc10']) {
+    const invalid = await request('POST', '/api/customers', { ...customer, phone });
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.data.errorCode, 'INVALID_PHONE_NUMBER');
+  }
+
+  const created = await request('POST', '/api/customers', { ...customer, phone: '9765432100' });
+  assert.equal(created.status, 201);
+  const target = `/api/customers/${created.data.customer._id}`;
+  const invalidEdit = await request('PUT', target, { phone: '123' });
+  assert.equal(invalidEdit.status, 400);
+  assert.equal(invalidEdit.data.errorCode, 'INVALID_PHONE_NUMBER');
 });

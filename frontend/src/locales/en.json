@@ -155,7 +155,8 @@
     "customerName": "Customer Name",
     "customerNamePlaceholder": "e.g. Rajesh Kumar or குமார்",
     "customerId": "Customer ID",
-    "phoneNumber": "Phone Number",
+    "phoneNumber": "Mobile Number",
+    "mobileHelp": "Enter exactly 10 digits.",
     "phonePlaceholder": "e.g. 9876543210",
     "address": "Address",
     "addressPlaceholder": "Street, area, city...",
@@ -188,6 +189,13 @@
     "noCustomersTitle": "No customers registered yet",
     "noCustomersSub": "Add your first customer to start recording loans and repayments.",
     "loadingCustomers": "Loading customers..."
+  },
+  "whatsapp": {
+    "send": "Open WhatsApp",
+    "sender": "Use the WhatsApp account for +91 {{phone}} to send this receipt.",
+    "invalidPhone": "Update the customer’s mobile number to open their WhatsApp chat.",
+    "lending": "Hello {{name}}, here is your LedgerFlow loan receipt.\nVehicle: {{vehicle}}\nAmount received: {{amount}}\nMonthly interest rate: {{rate}}%\nLoan date: {{date}}",
+    "repayment": "Hello {{name}}, here is your LedgerFlow repayment receipt.\nVehicle: {{vehicle}}\nAmount repaid: {{amount}}\nPayment date: {{date}}"
   },
   "lending": {
     "monthlyInterestRate": "Monthly interest rate (%)",
@@ -364,7 +372,7 @@
     "DUPLICATE_CUSTOMER_ID": "A customer with this Customer ID already exists.",
     "DUPLICATE_EMAIL": "An administrator with this email already exists.",
     "INVALID_CUSTOMER_NAME": "Customer name must be at least 2 characters.",
-    "INVALID_PHONE_NUMBER": "Please enter a valid phone number.",
+    "INVALID_PHONE_NUMBER": "Enter a 10-digit mobile number.",
     "INVALID_TRANSACTION_TYPE": "Invalid transaction type.",
     "INVALID_AMOUNT": "Transaction amount must be greater than zero.",
     "REPAYMENT_OVERPAYS_LEDGER": "This repayment would overpay the balance on this date or a later recorded payment date.",

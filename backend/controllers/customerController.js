@@ -128,6 +128,16 @@ const getCustomerById = asyncHandler(async (req, res) => {
   });
 });
 
+function parseMobileNumber(phone) {
+  if (phone == null || (typeof phone === 'string' && !phone.trim())) {
+    throw new AppError('Mobile number is required.', 400, 'REQUIRED_FIELD_MISSING');
+  }
+  if (typeof phone !== 'string' || !/^[0-9]{10}$/.test(phone.trim())) {
+    throw new AppError('Enter a 10-digit mobile number.', 400, 'INVALID_PHONE_NUMBER');
+  }
+  return phone.trim();
+}
+
 const createCustomer = asyncHandler(async (req, res) => {
   const { name, phone, address = '', customerId: customId, vehicleId } = req.body;
 
@@ -137,11 +147,7 @@ const createCustomer = asyncHandler(async (req, res) => {
   if (String(name).trim().length < 2) {
     throw new AppError('Customer name must be at least 2 characters.', 400, 'INVALID_CUSTOMER_NAME');
   }
-  if (!phone || !String(phone).trim()) {
-    throw new AppError('Phone number is required.', 400, 'REQUIRED_FIELD_MISSING');
-  }
-
-  const cleanPhone = String(phone).trim();
+  const cleanPhone = parseMobileNumber(phone);
   const existingPhone = await Customer.findOne({ phone: cleanPhone });
   if (existingPhone) {
     throw new AppError(
@@ -208,10 +214,7 @@ const updateCustomer = asyncHandler(async (req, res) => {
   }
 
   if (phone !== undefined) {
-    const cleanPhone = String(phone).trim();
-    if (!cleanPhone) {
-      throw new AppError('Phone number cannot be empty.', 400, 'REQUIRED_FIELD_MISSING');
-    }
+    const cleanPhone = parseMobileNumber(phone);
     const duplicate = await Customer.findOne({ phone: cleanPhone, _id: { $ne: customer._id } });
     if (duplicate) {
       throw new AppError(
